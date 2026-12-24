@@ -54,6 +54,10 @@ static volatile uint8_t  s_ot;    /* enum rrgb_ot_state */
  * (mcumgr work queue, ZMK main thread at boot), read by the render thread;
  * single bytes and words, a pair set together can be torn for one frame.
  * The initial values are the defaults. */
+/* Fn+Left Win feedback: the key that blinks and its window [from, until). */
+static volatile uint8_t  s_os_pos;
+static volatile uint32_t s_os_from;
+static volatile uint32_t s_os_until;
 static volatile uint8_t  s_caps_style = RRGB_CAPS_KEY;
 static volatile uint32_t s_caps_rgb = 0xFFFFFF;
 static volatile bool     s_fn_highlight = true;
@@ -99,12 +103,22 @@ void rrgb_overlay_init(bool ble) {
 #ifdef CONFIG_ZMK_OPENTHREAD
     s_ot = RRGB_OT_OFF;
 #endif
+    s_os_until = 0;
 }
 
 void rrgb_overlay_set_caps(bool on)        { s_caps = on; }
 void rrgb_overlay_set_fn(bool active)      { s_fn = active; rrgb_ble_set_fn(active); }
 void rrgb_overlay_set_battery(uint8_t pct) { s_battery = pct; }
 void rrgb_overlay_battery_show(uint32_t tick) { s_bat_until = tick + BAT_SHOW_FRAMES; }
+
+void rrgb_overlay_os_blink(uint8_t os, uint32_t tick) {
+    s_os_until = 0; /* no frame sees the new key with the old window */
+    s_os_pos = (os == 1) ? RRGB_OS_POS_M : RRGB_OS_POS_W;
+    s_os_from = tick;
+    s_os_until = tick + RRGB_OS_BLINK_PERIOD * RRGB_OS_BLINK_COUNT;
+}
+
+static bool os_blink_shown(uint32_t tick) { return tick >= s_os_from && tick < s_os_until; }
 
 void rrgb_overlay_set_caps_style(uint8_t style, uint32_t rgb) {
     s_caps_rgb = rgb & 0xFFFFFFu;
@@ -274,6 +288,9 @@ bool rrgb_overlay_active(uint32_t tick) {
         return true;
     }
 #endif
+    if (os_blink_shown(tick)) {
+        return true;
+    }
 #ifdef CONFIG_RAINY75_RF_24G
     return caps_key_shown() || fn_overview() || (tick < s_bat_until) ||
            ((s_rf24g == RRGB_RF24G_OFF) && !rf24g_usb_owns() && s_ble &&
@@ -371,4 +388,10 @@ void rrgb_overlay_render(struct rrgb *px, uint16_t n, uint32_t tick, uint8_t tin
         set_pos(px, n, OT_POS, (struct rrgb){0, 220, 255});
     }
 #endif
+    /* Last: Fn+Left Win feedback, W (Windows) or M (Mac) blinks white. */
+    if (os_blink_shown(tick)) {
+        bool on = ((tick - s_os_from) % RRGB_OS_BLINK_PERIOD) < RRGB_OS_BLINK_PERIOD / 2;
+
+        set_pos(px, n, s_os_pos, on ? (struct rrgb){255, 255, 255} : (struct rrgb){0, 0, 0});
+    }
 }

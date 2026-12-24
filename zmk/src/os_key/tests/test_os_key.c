@@ -25,6 +25,12 @@ static int failed;
 #define POS_GUI 74 /* the default keymap's left GUI and left Alt positions */
 #define POS_ALT 75
 
+/* The OS of the output in use (none yet: the USB output's) and the GUI lock. */
+static void set_mode(uint8_t os, bool lock) {
+    os_key_set_os(os_key_output_or_usb(), os);
+    os_key_set_gui_lock(lock);
+}
+
 static void test_params(void) {
     CHECK(os_key_param_valid(GUI) && os_key_param_valid(ALT));
     CHECK(!os_key_param_valid(0x000700E0u)); /* LCTRL */
@@ -56,7 +62,7 @@ static void test_press_release(void) {
 
 static void test_mac(void) {
     os_key_reset();
-    os_key_set_mode(MAC, false);
+    set_mode(MAC, false);
     CHECK(os_key_press(POS_GUI, GUI) == ALT);
     CHECK(os_key_press(POS_ALT, ALT) == GUI); /* both held */
     CHECK(os_key_release(POS_ALT) == GUI);
@@ -65,12 +71,12 @@ static void test_mac(void) {
 
 static void test_gui_lock(void) {
     os_key_reset();
-    os_key_set_mode(WIN, true);
+    set_mode(WIN, true);
     CHECK(os_key_press(POS_GUI, GUI) == 0);
     CHECK(os_key_release(POS_GUI) == 0);
     CHECK(os_key_press(POS_ALT, ALT) == ALT);
     CHECK(os_key_release(POS_ALT) == ALT);
-    os_key_set_mode(MAC, true);
+    set_mode(MAC, true);
     CHECK(os_key_press(POS_ALT, ALT) == 0); /* Command locked */
     CHECK(os_key_press(POS_GUI, GUI) == ALT);
     CHECK(os_key_release(POS_ALT) == 0);
@@ -81,14 +87,14 @@ static void test_gui_lock(void) {
 static void test_setting_changed_while_held(void) {
     os_key_reset();
     CHECK(os_key_press(POS_GUI, GUI) == GUI);
-    os_key_set_mode(MAC, false);
+    set_mode(MAC, false);
     CHECK(os_key_release(POS_GUI) == GUI); /* not Option */
-    os_key_set_mode(WIN, false);
+    set_mode(WIN, false);
     CHECK(os_key_press(POS_GUI, GUI) == GUI);
-    os_key_set_mode(WIN, true);
+    set_mode(WIN, true);
     CHECK(os_key_release(POS_GUI) == GUI); /* the lock does not hold GUI down */
     CHECK(os_key_press(POS_GUI, GUI) == 0);
-    os_key_set_mode(WIN, false);
+    set_mode(WIN, false);
     CHECK(os_key_release(POS_GUI) == 0); /* the press sent nothing */
 }
 
@@ -149,7 +155,7 @@ static void test_invalid_param(void) {
 
 static void test_reset(void) {
     os_key_reset(); /* not the state the previous test left */
-    os_key_set_mode(MAC, true);
+    set_mode(MAC, true);
     CHECK(os_key_press(POS_ALT, GUI) == ALT);
     os_key_reset();
     CHECK(os_key_release(POS_ALT) == 0); /* forgotten */
@@ -180,6 +186,88 @@ static void test_count_bound(void) {
     CHECK(os_key_count_bound(fake_dev_at, km, 0, 6, name) == 0);
 }
 
+/* Each output remembers its own OS; an output that is not known follows
+ * the USB output's. */
+static void test_per_output(void) {
+    os_key_reset();
+    CHECK(os_key_output() == OS_KEY_OUT_NONE && os_key_os_now() == WIN);
+    CHECK(os_key_output_or_usb() == OS_KEY_OUT_USB);
+    os_key_set_os(OS_KEY_OUT_BLE1, MAC);
+    CHECK(os_key_os_now() == WIN); /* output not known yet: USB's */
+    os_key_set_os(OS_KEY_OUT_USB, MAC);
+    CHECK(os_key_os_now() == MAC);
+    os_key_set_os(OS_KEY_OUT_USB, WIN);
+    os_key_set_output(OS_KEY_OUT_BLE1);
+    CHECK(os_key_os_now() == MAC && os_key_output_or_usb() == OS_KEY_OUT_BLE1);
+    CHECK(os_key_press(74, GUI) == ALT && os_key_release(74) == ALT);
+    os_key_set_output(OS_KEY_OUT_BLE2);
+    CHECK(os_key_os_now() == WIN);
+    CHECK(os_key_press(74, GUI) == GUI && os_key_release(74) == GUI);
+    os_key_set_gui_lock(true); /* the GUI lock applies to every output */
+    CHECK(os_key_press(74, GUI) == 0);
+    os_key_set_output(OS_KEY_OUT_BLE1); /* mac: the Win position sends Option */
+    CHECK(os_key_press(74, GUI) == ALT && os_key_release(74) == ALT);
+    CHECK(os_key_press(75, ALT) == 0); /* Command, locked */
+    os_key_set_output(99); /* past the end: not known, USB's */
+    CHECK(os_key_output() == OS_KEY_OUT_NONE && os_key_os_now() == WIN);
+    os_key_set_os(OS_KEY_OUT_COUNT, MAC); /* ignored */
+    CHECK(os_key_os(OS_KEY_OUT_COUNT) == WIN);
+    os_key_set_os(OS_KEY_OUT_24G, 7); /* not mac: win */
+    CHECK(os_key_os(OS_KEY_OUT_24G) == WIN);
+    os_key_reset();
+    CHECK(os_key_os(OS_KEY_OUT_BLE1) == WIN && os_key_os_now() == WIN);
+}
+
+/* A key held across an output switch is released with what it sent. */
+static void test_switch_while_held(void) {
+    os_key_reset();
+    os_key_set_os(OS_KEY_OUT_BLE1, MAC);
+    os_key_set_output(OS_KEY_OUT_USB);
+    CHECK(os_key_press(74, GUI) == GUI);
+    os_key_set_output(OS_KEY_OUT_BLE1);
+    CHECK(os_key_release(74) == GUI);
+    CHECK(os_key_press(74, GUI) == ALT && os_key_release(74) == ALT);
+    os_key_reset();
+}
+
+static void test_out_of(void) {
+    CHECK(os_key_out_of(true, OS_KEY_TRANSPORT_BLE, 1) == OS_KEY_OUT_24G);
+    CHECK(os_key_out_of(true, OS_KEY_TRANSPORT_NONE, 0) == OS_KEY_OUT_24G);
+    CHECK(os_key_out_of(false, OS_KEY_TRANSPORT_USB, 2) == OS_KEY_OUT_USB);
+    CHECK(os_key_out_of(false, OS_KEY_TRANSPORT_BLE, 0) == OS_KEY_OUT_BLE1);
+    CHECK(os_key_out_of(false, OS_KEY_TRANSPORT_BLE, 2) == OS_KEY_OUT_BLE3);
+    CHECK(os_key_out_of(false, OS_KEY_TRANSPORT_BLE, 3) == OS_KEY_OUT_NONE);
+    CHECK(os_key_out_of(false, OS_KEY_TRANSPORT_BLE, -1) == OS_KEY_OUT_NONE);
+    CHECK(os_key_out_of(false, OS_KEY_TRANSPORT_NONE, 0) == OS_KEY_OUT_NONE);
+}
+
+/* Fn+Left Win flips what the keys follow now. */
+static void test_toggled_os(void) {
+    os_key_reset();
+    CHECK(os_key_toggled_os() == MAC);
+    os_key_set_output(OS_KEY_OUT_BLE3);
+    os_key_set_os(OS_KEY_OUT_BLE3, os_key_toggled_os());
+    CHECK(os_key_os(OS_KEY_OUT_BLE3) == MAC && os_key_os_now() == MAC);
+    os_key_set_os(OS_KEY_OUT_BLE3, os_key_toggled_os());
+    CHECK(os_key_os(OS_KEY_OUT_BLE3) == WIN && os_key_os_now() == WIN);
+    os_key_set_os(OS_KEY_OUT_USB, MAC);
+    os_key_set_output(OS_KEY_OUT_USB);
+    CHECK(os_key_toggled_os() == WIN);
+    os_key_reset();
+}
+
+static void test_switch_shows(void) {
+    const int64_t after = OS_KEY_SWITCH_QUIET_MS;
+
+    CHECK(os_key_switch_shows(OS_KEY_OUT_USB, OS_KEY_OUT_BLE1, after));
+    CHECK(os_key_switch_shows(OS_KEY_OUT_BLE3, OS_KEY_OUT_24G, after + 1000));
+    CHECK(os_key_switch_shows(OS_KEY_OUT_NONE, OS_KEY_OUT_USB, after));
+    CHECK(!os_key_switch_shows(OS_KEY_OUT_USB, OS_KEY_OUT_BLE2, after - 1)); /* boot */
+    CHECK(!os_key_switch_shows(OS_KEY_OUT_NONE, OS_KEY_OUT_USB, 0));
+    CHECK(!os_key_switch_shows(OS_KEY_OUT_BLE2, OS_KEY_OUT_BLE2, after)); /* no change */
+    CHECK(!os_key_switch_shows(OS_KEY_OUT_BLE2, OS_KEY_OUT_NONE, after)); /* not known */
+}
+
 int main(void) {
     test_params();
     test_map();
@@ -194,6 +282,11 @@ int main(void) {
     test_invalid_param();
     test_reset();
     test_count_bound();
+    test_per_output();
+    test_switch_while_held();
+    test_out_of();
+    test_toggled_os();
+    test_switch_shows();
     if (failed) {
         printf("%d check(s) failed\n", failed);
         return 1;

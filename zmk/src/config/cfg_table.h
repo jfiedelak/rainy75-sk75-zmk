@@ -11,6 +11,9 @@
 #ifndef RAINY75_CFG_TABLE_H
 #define RAINY75_CFG_TABLE_H
 
+#include <stdbool.h>
+#include <stdint.h>
+
 enum cfg_id {
     CFG_RGB_ON,
     CFG_RGB_EFFECT,
@@ -33,14 +36,32 @@ enum cfg_id {
     CFG_KB_OS_KEYS,
     CFG_KB_SLEEP_MIN,
     CFG_KB_SLEEP_ON_USB,
+    CFG_KB_OS_USB,
+    CFG_KB_OS_BLE1,
+    CFG_KB_OS_BLE2,
+    CFG_KB_OS_BLE3,
 #ifdef CONFIG_RAINY75_RF_24G
     CFG_RF24G_ACTIVE,
     CFG_RF24G_PAIRED,
     CFG_RF24G_RSSI,
     CFG_RF24G_TX_POWER,
+    CFG_KB_OS_24G,
 #endif
     CFG_ID_COUNT
 };
+
+struct cfg_value;
+
+/* Fn+Left Win, and a host's set of kb.os: give the output in use now (USB
+ * while it is not known) the OS os (enum os_key_os) by setting its
+ * kb.os_<output>. 0 or the cfg_set() error; the caller asks the store to
+ * save. */
+int cfg_table_set_os(uint8_t os);
+
+/* The store found an entry for setting i that cannot be loaded since i is
+ * proxied now; true if i is a setting older firmware stored (kb.os),
+ * taken over here: the store then deletes the entry. */
+bool cfg_table_load_legacy(uint8_t i, const struct cfg_value *v);
 
 /* Called by the store once the stored settings are loaded at boot. */
 void cfg_table_loaded(void);

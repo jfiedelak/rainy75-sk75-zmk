@@ -11,8 +11,13 @@
  * (rrgb_cycle_next_hook), and the rest is pushed to its owner by push(),
  * the per-owner change callback (cfg_def.notify), after init and after
  * every set, reset and load: the lighting and indicator settings to the
- * rainy_rgb engine, overlay and ble_status, kb.os and kb.gui_lock to the
- * &os_key behavior (os_key/os_key.h). The owners start with the same
+ * rainy_rgb engine, overlay and ble_status, kb.os_usb, kb.os_ble1..3,
+ * kb.os_24g (each output's own OS) and kb.gui_lock to the &os_key behavior
+ * (os_key/os_key.h). kb.os is proxied: it reads and sets the OS of the
+ * output in use now (USB while that is not known). Older firmware stored
+ * kb.os, one OS for every output: a stored kb.os mac is given to every
+ * output once at load (cfg_table_load_legacy) and its entry deleted. The
+ * owners start with the same
  * defaults, so a build without CONFIG_RAINY75_CONFIG behaves like a fresh
  * keyboard. kb.os_keys is read-only: it counts the key positions bound to
  * &os_key in the live keymap on every read and is not stored. kb.sleep_min
@@ -67,6 +72,67 @@ static const char *os_name(uint8_t idx) {
     static const char *const names[] = {"win", "mac"};
 
     return idx < ARRAY_SIZE(names) ? names[idx] : NULL;
+}
+
+/* The setting holding an output's own OS (enum os_key_out), or -1. */
+static int os_setting(uint8_t out) {
+    switch (out) {
+    case OS_KEY_OUT_USB:
+    case OS_KEY_OUT_BLE1:
+    case OS_KEY_OUT_BLE2:
+    case OS_KEY_OUT_BLE3:
+        return CFG_KB_OS_USB + out; /* in table order */
+#ifdef CONFIG_RAINY75_RF_24G
+    case OS_KEY_OUT_24G:
+        return CFG_KB_OS_24G;
+#endif
+    default:
+        return -1;
+    }
+}
+
+/* The setting kb.os reads and sets: the one of the output in use, USB
+ * while that is not known (and in a build without the &os_key behavior,
+ * which follows no output). */
+static uint8_t os_now_setting(void) {
+#ifdef CONFIG_RAINY75_OS_KEY
+    int i = os_setting(os_key_output_or_usb());
+
+    return i >= 0 ? (uint8_t)i : CFG_KB_OS_USB;
+#else
+    return CFG_KB_OS_USB;
+#endif
+}
+
+static uint32_t os_get(uint8_t arg) {
+    ARG_UNUSED(arg);
+    return cfg_u(os_now_setting());
+}
+
+static void os_set(uint8_t arg, uint32_t v) {
+    ARG_UNUSED(arg);
+    (void)cfg_table_set_os((uint8_t)v);
+}
+
+/* Setting what kb.os reads already changes nothing (no entry dirty). */
+int cfg_table_set_os(uint8_t os) {
+    struct cfg_value v = {.u = os};
+
+    if (os == os_get(0)) {
+        return 0;
+    }
+    return cfg_set(os_now_setting(), &v, NULL);
+}
+
+/* kb.os stored by older firmware (one OS for every output), seen at load. */
+static bool legacy_os_mac;
+
+bool cfg_table_load_legacy(uint8_t i, const struct cfg_value *v) {
+    if (i != CFG_KB_OS) {
+        return false;
+    }
+    legacy_os_mac = (v->u == OS_KEY_OS_MAC);
+    return true;
 }
 
 /* kb.os_keys: counted on every read, so it needs no RAM and follows every
@@ -152,7 +218,14 @@ static const struct cfg_def table[CFG_ID_COUNT] = {
     [CFG_IND_FN_HIGHLIGHT] = OWNED("ind.fn_highlight", CFG_BOOL, 0, 1, 1, NULL),
     [CFG_IND_PASSKEY_GUIDE] = OWNED("ind.passkey_guide", CFG_BOOL, 0, 1, 1, NULL),
     [CFG_IND_BAT_LOW] = OWNED("ind.bat_low", CFG_UINT, 0, 50, 0, NULL),
-    [CFG_KB_OS] = OWNED("kb.os", CFG_ENUM, 0, 0, OS_KEY_OS_WIN, os_name),
+    /* The OS of the output in use: one of kb.os_usb .. kb.os_24g. */
+    [CFG_KB_OS] = {.key = "kb.os",
+                   .type = CFG_ENUM,
+                   .flags = CFG_F_PROXY,
+                   .def = OS_KEY_OS_WIN,
+                   .names = os_name,
+                   .get = os_get,
+                   .set = os_set},
     [CFG_KB_GUI_LOCK] = OWNED("kb.gui_lock", CFG_BOOL, 0, 1, 0, NULL),
     [CFG_KB_OS_KEYS] = {.key = "kb.os_keys",
                         .type = CFG_UINT,
@@ -167,6 +240,11 @@ static const struct cfg_def table[CFG_ID_COUNT] = {
     [CFG_KB_SLEEP_ON_USB] = {.key = "kb.sleep_on_usb",
                              .type = CFG_BOOL,
                              .def = SLEEP_POLICY_ON_USB_DEFAULT},
+    /* Each output's own OS, pushed to the &os_key behavior. */
+    [CFG_KB_OS_USB] = OWNED("kb.os_usb", CFG_ENUM, 0, 0, OS_KEY_OS_WIN, os_name),
+    [CFG_KB_OS_BLE1] = OWNED("kb.os_ble1", CFG_ENUM, 0, 0, OS_KEY_OS_WIN, os_name),
+    [CFG_KB_OS_BLE2] = OWNED("kb.os_ble2", CFG_ENUM, 0, 0, OS_KEY_OS_WIN, os_name),
+    [CFG_KB_OS_BLE3] = OWNED("kb.os_ble3", CFG_ENUM, 0, 0, OS_KEY_OS_WIN, os_name),
 #ifdef CONFIG_RAINY75_RF_24G
     [CFG_RF24G_ACTIVE] = {.key = "rf24g.active",
                           .type = CFG_BOOL,
@@ -184,6 +262,7 @@ static const struct cfg_def table[CFG_ID_COUNT] = {
                         .get = rf24g_rssi_get},
     [CFG_RF24G_TX_POWER] =
         OWNED("rf24g.tx_power", CFG_ENUM, 0, 0, RF24G_TX_PWR_9DBM, rf24g_tx_power_name),
+    [CFG_KB_OS_24G] = OWNED("kb.os_24g", CFG_ENUM, 0, 0, OS_KEY_OS_WIN, os_name),
 #endif
 };
 
@@ -222,12 +301,26 @@ static void push(uint8_t i) {
     case CFG_IND_BAT_LOW:
         rrgb_overlay_set_bat_low((uint8_t)cfg_u(i));
         break;
-    case CFG_KB_OS:
     case CFG_KB_GUI_LOCK:
 #ifdef CONFIG_RAINY75_OS_KEY
-        os_key_set_mode((uint8_t)cfg_u(CFG_KB_OS), cfg_u(CFG_KB_GUI_LOCK) != 0);
+        os_key_set_gui_lock(cfg_u(i) != 0);
 #endif
         return; /* not a lighting setting: the idle timer keeps running */
+    case CFG_KB_OS_USB:
+    case CFG_KB_OS_BLE1:
+    case CFG_KB_OS_BLE2:
+    case CFG_KB_OS_BLE3:
+#ifdef CONFIG_RAINY75_OS_KEY
+        os_key_set_os((uint8_t)(i - CFG_KB_OS_USB), (uint8_t)cfg_u(i));
+#endif
+        return;
+#ifdef CONFIG_RAINY75_RF_24G
+    case CFG_KB_OS_24G:
+#ifdef CONFIG_RAINY75_OS_KEY
+        os_key_set_os(OS_KEY_OUT_24G, (uint8_t)cfg_u(i));
+#endif
+        return;
+#endif
 #ifdef CONFIG_RAINY75_RF_24G
     case CFG_RF24G_TX_POWER:
         rf24g_set_tx_power((uint8_t)cfg_u(i));
@@ -255,6 +348,21 @@ SYS_INIT(cfg_table_init, POST_KERNEL, 0);
 
 void cfg_table_loaded(void) {
     uint32_t boot = cfg_u(CFG_RGB_BOOT_EFFECT);
+
+    if (legacy_os_mac) {
+        /* kb.os mac from older firmware: every output not set to mac yet
+         * (an own entry stores mac; win, the default, has none) */
+        struct cfg_value mac = {.u = OS_KEY_OS_MAC};
+
+        legacy_os_mac = false;
+        for (uint8_t out = 0; out < OS_KEY_OUT_COUNT; out++) {
+            int i = os_setting(out);
+
+            if (i >= 0 && cfg_u((uint8_t)i) != OS_KEY_OS_MAC) {
+                (void)cfg_set((uint8_t)i, &mac, NULL);
+            }
+        }
+    }
 
     if (boot > 0) {
         rrgb_apply_boot_effect(boot - 1);

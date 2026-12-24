@@ -1109,7 +1109,8 @@
     await m.model.load();
     t.eq(Array.from(m.model.entries.keys()), ALL_KEYS);
     for (const e of m.model.entries.values()) t.ok(C.isKnown(e), e.key);
-    const OPTIONAL_KEYS = ["rf24g.active", "rf24g.paired", "rf24g.rssi", "rf24g.tx_power"];
+    const OPTIONAL_KEYS = ["rf24g.active", "rf24g.paired", "rf24g.rssi", "rf24g.tx_power", "kb.os_usb",
+      "kb.os_ble1", "kb.os_ble2", "kb.os_ble3", "kb.os_24g"];
     t.eq(C.SETTINGS.map((s) => s.key).sort(), ALL_KEYS.concat(OPTIONAL_KEYS).sort(), "nothing more, nothing twice");
     t.eq(C.formatDiag({ rc: 0, mv: 4020, links: 1 }), "4.02 V, 1 BLE link");
     t.eq(C.formatDiag({ rc: 0, mv: 3950, links: 2 }), "3.95 V, 2 BLE links");
@@ -1144,6 +1145,11 @@
     t.eq(C.nameLabel("rgb.effect", "constructor"), null);
     t.eq(C.nameHelp("kb.os", "win"), null);
     t.eq(C.visibleNames({ key: "rgb.effect", a: ["solid", "fireworks", "plasma"] }), ["solid", "plasma"]);
+    for (const o of ["usb", "ble1", "ble2", "ble3", "24g"]) {
+      t.eq(C.visibleNames({ key: "kb.os_" + o, a: ["win", "mac"] }), ["win", "mac"]);
+      t.eq(C.nameLabel("kb.os_" + o, "mac"), "Mac");
+      t.eq(C.nameLabel("kb.os_" + o, "default"), null);
+    }
   });
 
   test("labels: values as text", (C) => {

@@ -124,11 +124,13 @@ read).
 | `ind.fn_highlight` | b | | on | `rainy_cfg/ind.fn_highlight` |
 | `ind.passkey_guide` | b | | on | `rainy_cfg/ind.passkey_guide` |
 | `ind.bat_low` | u | 0..50 (%, 0 = off) | 0 | `rainy_cfg/ind.bat_low` |
-| `kb.os` | e | `win`, `mac` | `win` | `rainy_cfg/kb.os` |
+| `kb.os` | e | `win`, `mac` | `win` | proxied: `kb.os_<output>` of the output in use |
 | `kb.gui_lock` | b | | off | `rainy_cfg/kb.gui_lock` |
 | `kb.os_keys` | u, read-only | 0..83 | (counted) | not stored |
 | `kb.sleep_min` | u | 0..120 (minutes, 0 = never) | 15 | `rainy_cfg/kb.sleep_min` |
 | `kb.sleep_on_usb` | b | | off | `rainy_cfg/kb.sleep_on_usb` |
+| `kb.os_usb`, `kb.os_ble1`, `kb.os_ble2`, `kb.os_ble3` | e | `win`, `mac` | `win` | `rainy_cfg/kb.os_usb` .. `rainy_cfg/kb.os_ble3` |
+| `kb.os_24g` | e | `win`, `mac` | `win` | `rainy_cfg/kb.os_24g` (only with `CONFIG_RAINY75_RF_24G`) |
 | `rf24g.active` | b | | off | `rf24g/enabled` (only with `CONFIG_RAINY75_RF_24G`) |
 | `rf24g.paired` | b, read-only | | (live) | not stored (only with `CONFIG_RAINY75_RF_24G`) |
 
@@ -179,6 +181,14 @@ read).
   as on a Mac keyboard. With `kb.gui_lock` on, the key that would send GUI sends nothing
   (the Win key with `win`, the Command key with `mac`). Right Alt stays AltGr. At most 4
   `&os_key` keys are held at once; a fifth sends nothing.
+- `kb.os` / `kb.os_usb` .. `kb.os_24g`: every output (USB, BLE profile 1..3, 2.4 GHz) has
+  its own OS, stored as `kb.os_<output>`. `kb.os` is proxied: it reads and sets the one of
+  the output in use (ZMK's selected endpoint, or the preferred one while none is selected;
+  2.4 GHz while it is on; USB while none is known), so with one host it behaves as one
+  setting. A `set` of the value it reads already changes nothing; `rev` changes when the
+  output changes, since `kb.os` may read differently then. Firmware before the per-output
+  settings stored `rainy_cfg/kb.os`: at load a stored `mac` is given to every output and the
+  entry is deleted, a stored `win` (the default, normally not stored) is only deleted.
 - `kb.os_keys`: read-only (flags bit 0), the number of key positions bound to `&os_key` on
   any layer of the live keymap, counted on every read, so it follows ZMK Studio edits at once
   (saved or not). 2 with the default keymap; 0 means no key follows `kb.os` and

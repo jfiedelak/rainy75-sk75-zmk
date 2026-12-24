@@ -1,0 +1,3 @@
+description: Flip Windows / Mac keys for the output in use now (kb.os_usb, kb.os_ble1..3, kb.os_24g)
+compatible: "rainy,behavior-os-tog"
+include: zero_param.yaml

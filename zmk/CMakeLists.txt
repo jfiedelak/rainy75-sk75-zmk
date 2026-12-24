@@ -87,7 +87,9 @@ if(CONFIG_RAINY_RGB)
 endif()
 
 # &os_key (src/behaviors/behavior_os_key.c): GUI / Alt per the settings
-# kb.os and kb.gui_lock, decisions in src/os_key/ (host tested).
+# kb.os and kb.gui_lock, or the output's own OS (kb.os_usb .. kb.os_24g;
+# src/os_key/os_output.c follows the output); &os_tog (Fn+Left Win) flips it.
+# Decisions in src/os_key/ (host tested).
 if(CONFIG_RAINY75_OS_KEY)
   zephyr_library_named(rainy75_os_key)
   zephyr_library_include_directories(
@@ -95,7 +97,9 @@ if(CONFIG_RAINY75_OS_KEY)
     ${CMAKE_CURRENT_SOURCE_DIR}/src)
   zephyr_library_sources(
     src/os_key/os_key.c
+    src/os_key/os_output.c
     src/behaviors/behavior_os_key.c
+    src/behaviors/behavior_os_tog.c
   )
 endif()
 

@@ -7,6 +7,9 @@
  * default has no entry: saving it deletes the entry (so a reset deletes,
  * and a later firmware with a different default applies its new default).
  * An invalid or unknown stored entry is logged and ignored, never fatal.
+ * An entry of a setting that older firmware stored and that is proxied
+ * now (kb.os) is handed to cfg_table_load_legacy() and deleted after the
+ * load.
  * Saved 2 s after the last change, like the RGB state; a failed save is
  * retried CFG_STORE_RETRIES times, CFG_STORE_RETRY_MS apart, then logged.
  *
@@ -32,11 +35,15 @@ LOG_MODULE_REGISTER(cfg_store, CONFIG_LOG_DEFAULT_LEVEL);
 #define CFG_STORE_RETRIES 3
 #define CFG_STORE_PREFIX "rainy_cfg/"
 
+/* Settings whose stored entry older firmware wrote and that are proxied
+ * now: deleted by the next save. */
+static atomic_t legacy;
+
 static int cfg_store_set(const char *name, size_t len, settings_read_cb read_cb, void *cb_arg) {
     char buf[CFG_CODEC_BUF];
     struct cfg_value v;
     ssize_t rd;
-    int i;
+    int i, rc;
 
     if (name == NULL) { /* a stored key exactly "rainy_cfg": no remainder to match */
         LOG_WRN("stored setting without a name ignored");
@@ -51,7 +58,15 @@ static int cfg_store_set(const char *name, size_t len, settings_read_cb read_cb,
     if (rd < 0) {
         return rd;
     }
-    if (cfg_codec_decode(cfg_def(i), buf, rd, &v) != 0 || cfg_load(i, &v) != 0) {
+    if (cfg_codec_decode(cfg_def(i), buf, rd, &v) != 0) {
+        LOG_WRN("stored setting %s invalid, default kept", name);
+        return 0;
+    }
+    rc = cfg_load(i, &v);
+    if (rc == -EACCES && cfg_table_load_legacy((uint8_t)i, &v)) {
+        LOG_INF("stored setting %s taken over, entry deleted", name);
+        atomic_or(&legacy, BIT(i));
+    } else if (rc != 0) {
         LOG_WRN("stored setting %s invalid, default kept", name);
     }
     return 0;
@@ -59,13 +74,17 @@ static int cfg_store_set(const char *name, size_t len, settings_read_cb read_cb,
 
 static int cfg_store_commit(void) {
     cfg_table_loaded();
+    if (atomic_get(&legacy) != 0) {
+        cfg_store_request_save();
+    }
     return 0;
 }
 
 SETTINGS_STATIC_HANDLER_DEFINE(rainy_cfg, "rainy_cfg", NULL, cfg_store_set, cfg_store_commit,
                                NULL);
 
-/* Save setting i, or delete its entry when it holds the default. */
+/* Save setting i, or delete its entry when it holds the default or is
+ * proxied (an entry older firmware wrote). */
 static int save_one(uint8_t i) {
     const struct cfg_def *d = cfg_def(i);
     char path[sizeof(CFG_STORE_PREFIX) + CFG_KEY_MAX];
@@ -77,7 +96,7 @@ static int save_one(uint8_t i) {
     if (n < 0 || n >= (int)sizeof(path)) {
         return -EINVAL; /* cfg_init() refuses keys this long */
     }
-    if (cfg_is_default(i)) {
+    if ((d->flags & CFG_F_PROXY) || cfg_is_default(i)) {
         return settings_delete(path); /* no entry: nothing written if there was none */
     }
     cfg_get(i, &v);
@@ -91,7 +110,7 @@ static void save_work_fn(struct k_work *w);
 static K_WORK_DELAYABLE_DEFINE(save_work, save_work_fn);
 
 static void save_work_fn(struct k_work *w) {
-    uint32_t dirty = cfg_take_dirty();
+    uint32_t dirty = cfg_take_dirty() | (uint32_t)atomic_clear(&legacy);
     uint32_t failed = 0;
 
     ARG_UNUSED(w);

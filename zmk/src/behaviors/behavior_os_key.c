@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * &os_key LGUI / &os_key LALT: the left GUI and Alt keys as the runtime
- * settings kb.os and kb.gui_lock say. The decisions (Mac swap, GUI lock, the
- * key held per position) are in os_key/os_key.c, host tested; this file
- * hands ZMK's key events to them and raises the keycode they return, as &kp
- * does. config/cfg_table.c pushes the settings (os_key_set_mode); without
+ * settings kb.os (the output in use) and kb.gui_lock say. The decisions (Mac
+ * swap, GUI lock, the key held per position) are in os_key/os_key.c, host
+ * tested; this file hands ZMK's key events to them and raises the keycode
+ * they return, as &kp does. config/cfg_table.c pushes the settings
+ * (os_key_set_os, os_key_set_gui_lock); without
  * CONFIG_RAINY75_CONFIG the keys are plain GUI and Alt. It also counts the
  * key positions bound to &os_key for the read-only setting kb.os_keys.
  */

@@ -12,8 +12,32 @@
 #define MODE_MAC 0x01u
 #define MODE_GUI_LOCK 0x02u
 
-/* kb.os and kb.gui_lock as one byte: written by the settings threads. */
+/* The mode the presses use, one byte: the OS of the output in use and
+ * kb.gui_lock. Recomputed by apply() from the inputs below whenever one of
+ * them changes (settings threads, the output listener on the system work
+ * queue); each input is one byte, stored and loaded atomically. */
 static uint8_t mode;
+static uint8_t gui_lock;             /* kb.gui_lock */
+static uint8_t os_of[OS_KEY_OUT_COUNT]; /* kb.os_usb .. kb.os_24g */
+static uint8_t output = OS_KEY_OUT_NONE;
+
+static uint8_t ld(const uint8_t *p) { return __atomic_load_n(p, __ATOMIC_RELAXED); }
+static void st(uint8_t *p, uint8_t v) { __atomic_store_n(p, v, __ATOMIC_RELAXED); }
+
+uint8_t os_key_output_or_usb(void) {
+    uint8_t out = ld(&output);
+
+    return out < OS_KEY_OUT_COUNT ? out : OS_KEY_OUT_USB;
+}
+
+uint8_t os_key_os_now(void) { return ld(&os_of[os_key_output_or_usb()]); }
+
+static void apply(void) {
+    uint8_t m = (os_key_os_now() == OS_KEY_OS_MAC ? MODE_MAC : 0) |
+                (ld(&gui_lock) ? MODE_GUI_LOCK : 0);
+
+    st(&mode, m);
+}
 
 /* The keys held now: position and the keycode its press sent (0 = free). */
 static struct {
@@ -22,14 +46,56 @@ static struct {
 } held[OS_KEY_HELD_MAX];
 
 void os_key_reset(void) {
-    __atomic_store_n(&mode, 0, __ATOMIC_RELAXED);
+    st(&gui_lock, 0);
+    for (int i = 0; i < OS_KEY_OUT_COUNT; i++) {
+        st(&os_of[i], OS_KEY_OS_WIN);
+    }
+    st(&output, OS_KEY_OUT_NONE);
+    apply();
     memset(held, 0, sizeof(held));
 }
 
-void os_key_set_mode(uint8_t os, bool gui_lock) {
-    uint8_t m = (os == OS_KEY_OS_MAC ? MODE_MAC : 0) | (gui_lock ? MODE_GUI_LOCK : 0);
+void os_key_set_gui_lock(bool lock) {
+    st(&gui_lock, lock ? 1 : 0);
+    apply();
+}
 
-    __atomic_store_n(&mode, m, __ATOMIC_RELAXED);
+void os_key_set_os(uint8_t out, uint8_t os) {
+    if (out >= OS_KEY_OUT_COUNT) {
+        return;
+    }
+    st(&os_of[out], os == OS_KEY_OS_MAC ? OS_KEY_OS_MAC : OS_KEY_OS_WIN);
+    apply();
+}
+
+uint8_t os_key_os(uint8_t out) { return out < OS_KEY_OUT_COUNT ? ld(&os_of[out]) : OS_KEY_OS_WIN; }
+
+void os_key_set_output(uint8_t out) {
+    st(&output, out < OS_KEY_OUT_COUNT ? out : OS_KEY_OUT_NONE);
+    apply();
+}
+
+uint8_t os_key_output(void) { return ld(&output); }
+
+uint8_t os_key_out_of(bool rf24g, uint8_t transport, int ble_profile) {
+    if (rf24g) {
+        return OS_KEY_OUT_24G;
+    }
+    if (transport == OS_KEY_TRANSPORT_USB) {
+        return OS_KEY_OUT_USB;
+    }
+    if (transport == OS_KEY_TRANSPORT_BLE && ble_profile >= 0 && ble_profile <= 2) {
+        return (uint8_t)(OS_KEY_OUT_BLE1 + ble_profile);
+    }
+    return OS_KEY_OUT_NONE;
+}
+
+bool os_key_switch_shows(uint8_t prev, uint8_t out, int64_t uptime_ms) {
+    return out != prev && out < OS_KEY_OUT_COUNT && uptime_ms >= OS_KEY_SWITCH_QUIET_MS;
+}
+
+uint8_t os_key_toggled_os(void) {
+    return os_key_os_now() == OS_KEY_OS_MAC ? OS_KEY_OS_WIN : OS_KEY_OS_MAC;
 }
 
 bool os_key_param_valid(uint32_t param) { return param == OS_KEY_LGUI || param == OS_KEY_LALT; }

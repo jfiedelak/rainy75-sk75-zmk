@@ -7,5 +7,12 @@
             #binding-cells = <1>;
             display-name = "OS Key";
         };
+        /* &os_tog (Fn+Left Win): flip Windows / Mac keys for the output in
+         * use now, stored per output (src/behaviors/behavior_os_tog.c) */
+        os_tog: os_tog {
+            compatible = "rainy,behavior-os-tog";
+            #binding-cells = <0>;
+            display-name = "OS Toggle (Win/Mac)";
+        };
     };
 };

@@ -17,6 +17,9 @@ void rrgb_val_step(int dir);
 void rrgb_speed_step(int dir);
 void rrgb_on_key(uint32_t position, bool pressed);   /* every key position event */
 void rrgb_battery_gauge_show(void);
+/* Fn+Left Win and output switch feedback: blink W (os 0, Windows) or M
+ * (os 1, Mac), see rrgb_overlay_os_blink(). */
+void rrgb_os_blink(uint8_t os);
 /* Current render frame (the overlay clock). It only advances while frames
  * are drawn, so an event stamped with it shows from its start even when the
  * strip was dark. */

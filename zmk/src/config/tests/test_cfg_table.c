@@ -143,6 +143,10 @@ static const char *const keys[CFG_ID_COUNT] = {
     [CFG_KB_OS_KEYS] = "kb.os_keys",
     [CFG_KB_SLEEP_MIN] = "kb.sleep_min",
     [CFG_KB_SLEEP_ON_USB] = "kb.sleep_on_usb",
+    [CFG_KB_OS_USB] = "kb.os_usb",
+    [CFG_KB_OS_BLE1] = "kb.os_ble1",
+    [CFG_KB_OS_BLE2] = "kb.os_ble2",
+    [CFG_KB_OS_BLE3] = "kb.os_ble3",
 };
 
 static void test_accepted(void) {
@@ -185,7 +189,7 @@ static void test_defaults_pushed(void) {
     CHECK(bat_low == 0);
 #ifdef CONFIG_RAINY75_OS_KEY
     /* main() set the behavior to mac with the lock before the init: only the
-     * init push of kb.os and kb.gui_lock (win, no lock) puts it right. */
+     * init push of kb.os_usb and kb.gui_lock (win, no lock) puts it right. */
     CHECK(os_key_press(74, OS_KEY_LGUI) == OS_KEY_LGUI && os_key_release(74) == OS_KEY_LGUI);
     CHECK(os_key_press(75, OS_KEY_LALT) == OS_KEY_LALT && os_key_release(75) == OS_KEY_LALT);
 #endif
@@ -218,7 +222,8 @@ static void test_boot_effect(void) {
     CHECK(boot_effect == 1);
 }
 
-/* kb.os and kb.gui_lock reach the &os_key behavior (when the build has it);
+/* kb.os (the OS of the output in use, USB while that is not known) and
+ * kb.gui_lock reach the &os_key behavior (when the build has it);
  * kb.os_keys is read-only, counted on every read. The sets and resets run in
  * the build without the behavior too: push() must return early there as
  * well, without the lighting idle restart. */
@@ -259,6 +264,109 @@ static void test_kb(void) {
     CHECK(cfg_set(CFG_KB_OS_KEYS, &v, NULL) == -EACCES && cfg_reset(CFG_KB_OS_KEYS) == -EACCES);
     v = U(2);
     CHECK(cfg_set(CFG_KB_OS, &v, NULL) == -EINVAL); /* win and mac only */
+}
+
+/* Each output's own OS: kb.os_usb, kb.os_ble1..3 are stored and pushed to
+ * the &os_key behavior; kb.os is proxied, it reads and sets the one of the
+ * output in use now (USB when the output is not known), and setting it to
+ * what it reads already changes nothing. */
+static void test_kb_os_per_output(void) {
+    const struct cfg_def *d = cfg_def(CFG_KB_OS_BLE2), *os = cfg_def(CFG_KB_OS);
+    struct cfg_value v = U(OS_KEY_OS_MAC);
+    uint32_t dirty;
+    int before = activity;
+
+    CHECK(d->type == CFG_ENUM && cfg_name_count(d) == 2 && d->notify != NULL);
+    CHECK(cfg_name_find(d, "win", 3) == OS_KEY_OS_WIN);
+    CHECK(cfg_name_find(d, "mac", 3) == OS_KEY_OS_MAC);
+    CHECK(cfg_name_find(d, "default", 7) < 0);
+    CHECK(os->type == CFG_ENUM && os->flags == CFG_F_PROXY && cfg_name_count(os) == 2);
+    for (uint8_t i = CFG_KB_OS_USB; i <= CFG_KB_OS_BLE3; i++) {
+        CHECK(cfg_u(i) == OS_KEY_OS_WIN);
+    }
+    CHECK(cfg_u(CFG_KB_OS) == OS_KEY_OS_WIN);
+    (void)cfg_take_dirty();
+    CHECK(cfg_set(CFG_KB_OS_BLE1, &v, NULL) == 0);
+    dirty = cfg_take_dirty();
+    CHECK(dirty == (1u << CFG_KB_OS_BLE1)); /* stored */
+    CHECK(cfg_u(CFG_KB_OS) == OS_KEY_OS_WIN); /* output not known: USB's */
+#ifdef CONFIG_RAINY75_OS_KEY
+    CHECK(os_key_os(OS_KEY_OUT_BLE1) == OS_KEY_OS_MAC); /* pushed */
+    os_key_set_output(OS_KEY_OUT_BLE1);
+    CHECK(cfg_u(CFG_KB_OS) == OS_KEY_OS_MAC);
+    CHECK(os_key_press(74, OS_KEY_LGUI) == OS_KEY_LALT && os_key_release(74) == OS_KEY_LALT);
+    /* kb.os win on BLE 1: sets kb.os_ble1, nothing else */
+    v = U(OS_KEY_OS_WIN);
+    CHECK(cfg_set(CFG_KB_OS, &v, NULL) == 0 && cfg_u(CFG_KB_OS_BLE1) == OS_KEY_OS_WIN);
+    CHECK(cfg_take_dirty() == (1u << CFG_KB_OS_BLE1));
+    /* the toggle's path */
+    CHECK(cfg_table_set_os(OS_KEY_OS_MAC) == 0 && cfg_u(CFG_KB_OS_BLE1) == OS_KEY_OS_MAC);
+    CHECK(cfg_take_dirty() == (1u << CFG_KB_OS_BLE1));
+    os_key_set_output(OS_KEY_OUT_USB);
+    CHECK(cfg_u(CFG_KB_OS) == OS_KEY_OS_WIN);
+    v = U(OS_KEY_OS_WIN); /* what it reads already: nothing changes */
+    CHECK(cfg_set(CFG_KB_OS, &v, NULL) == 0 && cfg_take_dirty() == 0);
+    /* output not known: kb.os sets kb.os_usb */
+    os_key_set_output(OS_KEY_OUT_NONE);
+    v = U(OS_KEY_OS_MAC);
+    CHECK(cfg_set(CFG_KB_OS, &v, NULL) == 0 && cfg_u(CFG_KB_OS_USB) == OS_KEY_OS_MAC);
+    CHECK(cfg_take_dirty() == (1u << CFG_KB_OS_USB));
+    CHECK(activity == before); /* not lighting settings */
+    /* every setting back to its default, in table order */
+    for (uint8_t i = 0; i < CFG_ID_COUNT; i++) {
+        (void)cfg_reset(i);
+    }
+    for (uint8_t i = CFG_KB_OS_USB; i <= CFG_KB_OS_BLE3; i++) {
+        CHECK(cfg_u(i) == OS_KEY_OS_WIN &&
+              os_key_os((uint8_t)(i - CFG_KB_OS_USB)) == OS_KEY_OS_WIN);
+    }
+    CHECK(cfg_u(CFG_KB_OS) == OS_KEY_OS_WIN);
+    before = activity; /* the loop reset the lighting settings too */
+#else
+    v = U(OS_KEY_OS_MAC); /* no behavior: kb.os is kb.os_usb */
+    CHECK(cfg_set(CFG_KB_OS, &v, NULL) == 0 && cfg_u(CFG_KB_OS_USB) == OS_KEY_OS_MAC);
+    CHECK(cfg_reset(CFG_KB_OS) == 0 && cfg_u(CFG_KB_OS_USB) == OS_KEY_OS_WIN);
+    CHECK(cfg_reset(CFG_KB_OS_BLE1) == 0);
+#endif
+    v = U(2);
+    CHECK(cfg_set(CFG_KB_OS_USB, &v, NULL) == -EINVAL); /* win and mac only */
+    CHECK(activity == before); /* not lighting settings */
+}
+
+/* kb.os stored by older firmware (one OS for every output): the store
+ * cannot load it into the proxy (-EACCES) and hands it over; mac then goes
+ * to every output once the load is done, win changes nothing. */
+static void test_kb_os_legacy(void) {
+    struct cfg_value mac = U(OS_KEY_OS_MAC), win = U(OS_KEY_OS_WIN);
+
+    CHECK(cfg_load(CFG_KB_OS, &mac) == -EACCES);
+    CHECK(!cfg_table_load_legacy(CFG_KB_GUI_LOCK, &mac)); /* not a legacy setting */
+    CHECK(cfg_table_load_legacy(CFG_KB_OS, &win));
+    (void)cfg_take_dirty();
+    cfg_table_loaded();
+    CHECK(cfg_take_dirty() == 0 && cfg_u(CFG_KB_OS_BLE2) == OS_KEY_OS_WIN);
+    CHECK(cfg_load(CFG_KB_OS_BLE2, &mac) == 0); /* its own entry, loaded first */
+    CHECK(cfg_table_load_legacy(CFG_KB_OS, &mac));
+    cfg_table_loaded();
+    for (uint8_t i = CFG_KB_OS_USB; i <= CFG_KB_OS_BLE3; i++) {
+        CHECK(cfg_u(i) == OS_KEY_OS_MAC);
+    }
+    /* stored: every output but BLE 2, which was mac already */
+    CHECK(cfg_take_dirty() == ((1u << CFG_KB_OS_USB) | (1u << CFG_KB_OS_BLE1) |
+                               (1u << CFG_KB_OS_BLE3)
+#ifdef CONFIG_RAINY75_RF_24G
+                               | (1u << CFG_KB_OS_24G)
+#endif
+                                   ));
+#ifdef CONFIG_RAINY75_OS_KEY
+    CHECK(os_key_os(OS_KEY_OUT_BLE3) == OS_KEY_OS_MAC); /* pushed */
+#endif
+    cfg_table_loaded(); /* once only */
+    CHECK(cfg_take_dirty() == 0);
+    for (uint8_t i = CFG_KB_OS_USB; i <= CFG_KB_OS_BLE3; i++) {
+        (void)cfg_reset(i);
+    }
+    (void)cfg_take_dirty();
 }
 
 /* kb.sleep_min and kb.sleep_on_usb: stored, read by the sleep trigger at
@@ -326,7 +434,9 @@ static void test_hooks(void) {
 
 int main(void) {
 #ifdef CONFIG_RAINY75_OS_KEY
-    os_key_set_mode(OS_KEY_OS_MAC, true); /* not the defaults: see test_defaults_pushed() */
+    /* not the defaults: see test_defaults_pushed() */
+    os_key_set_os(OS_KEY_OUT_USB, OS_KEY_OS_MAC);
+    os_key_set_gui_lock(true);
 #endif
     CHECK(test_sys_init() == 0);
     if (EXPECT_REFUSED) {
@@ -345,6 +455,8 @@ int main(void) {
         test_set_reaches_owner();
         test_boot_effect();
         test_kb();
+        test_kb_os_per_output();
+        test_kb_os_legacy();
         test_sleep();
         test_hooks();
     }

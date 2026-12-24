@@ -558,6 +558,8 @@ void rrgb_on_key(uint32_t position, bool pressed) {
 
 void rrgb_battery_gauge_show(void) { rrgb_overlay_battery_show(rt.tick); }
 
+void rrgb_os_blink(uint8_t os) { rrgb_overlay_os_blink(os, rt.tick); }
+
 uint32_t rrgb_now(void) { return rt.tick; }
 
 void rrgb_engine_init(void) {

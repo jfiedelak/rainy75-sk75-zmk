@@ -581,9 +581,47 @@ static void test_rf24g_indicator(void) {
 }
 #endif
 
+/* Fn+Left Win feedback: W (win) or M (mac) blinks white three times, on top
+ * of everything, keeps the frame loop going and then leaves the key alone. */
+static void test_os_blink(void) {
+    struct rrgb px[83];
+    const struct rrgb white = {255, 255, 255}, black = {0, 0, 0}, grey = {7, 7, 7};
+    const uint32_t t0 = 1000, end = t0 + RRGB_OS_BLINK_PERIOD * RRGB_OS_BLINK_COUNT;
+
+    rrgb_overlay_init(false);
+    CHECK(!rrgb_overlay_active(t0));
+    rrgb_overlay_os_blink(1, t0); /* mac: M */
+    for (uint32_t t = t0; t < end; t++) {
+        bool on = ((t - t0) % RRGB_OS_BLINK_PERIOD) < RRGB_OS_BLINK_PERIOD / 2;
+
+        for (int i = 0; i < 83; i++) { px[i] = grey; }
+        CHECK(rrgb_overlay_active(t));
+        rrgb_overlay_render(px, 83, t, 255);
+        CHECK(eq(at(px, RRGB_OS_POS_M), on ? white : black));
+        CHECK(eq(at(px, RRGB_OS_POS_W), grey));
+    }
+    for (int i = 0; i < 83; i++) { px[i] = grey; }
+    CHECK(!rrgb_overlay_active(end));
+    rrgb_overlay_render(px, 83, end, 255);
+    CHECK(eq(at(px, RRGB_OS_POS_M), grey)); /* over: untouched */
+    CHECK(!rrgb_overlay_active(t0 - 1));    /* not before it started */
+
+    rrgb_overlay_os_blink(0, end); /* win: W, and a new blink restarts the window */
+    for (int i = 0; i < 83; i++) { px[i] = grey; }
+    rrgb_overlay_render(px, 83, end, 255);
+    CHECK(eq(at(px, RRGB_OS_POS_W), white) && eq(at(px, RRGB_OS_POS_M), grey));
+    rrgb_overlay_set_fn(true); /* Fn still held: the Fn overview, W on top */
+    rrgb_overlay_render(px, 83, end + 1, 255);
+    CHECK(eq(at(px, RRGB_OS_POS_W), white));
+    rrgb_overlay_set_fn(false);
+    rrgb_overlay_init(false); /* init clears it */
+    CHECK(!rrgb_overlay_active(end + 1));
+}
+
 int main(void) {
     struct rrgb px[83];
 
+    test_os_blink();
     set_real_fn_keys();   /* the Fn layer as the adapter reads it */
 
     /* reset state */

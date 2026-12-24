@@ -16,6 +16,17 @@ void rrgb_overlay_set_fn(bool active);
 void rrgb_overlay_set_battery(uint8_t pct);
 void rrgb_overlay_battery_show(uint32_t tick);   /* start the 3 s gauge window */
 
+/* Fn+Left Win (&os_tog) and output switch (os_output.c) feedback: the W
+ * key (os 0, Windows) or the M key (os 1, Mac; enum os_key_os) blinks
+ * white RRGB_OS_BLINK_COUNT times, also with RGB off. tick = render
+ * frames (rrgb_now()). Key positions are the same on every layout (base
+ * layer: W = 32, M = 67). */
+#define RRGB_OS_BLINK_PERIOD 20   /* frames per blink: 0.2 s on, 0.2 s off */
+#define RRGB_OS_BLINK_COUNT   3
+#define RRGB_OS_POS_W        32
+#define RRGB_OS_POS_M        67
+void rrgb_overlay_os_blink(uint8_t os, uint32_t tick);
+
 #ifdef CONFIG_RAINY75_RF_24G
 /* 2.4 GHz dongle status on F4:
  *   OFF     = inactive (F4 belongs to BLE/USB indicator as usual)

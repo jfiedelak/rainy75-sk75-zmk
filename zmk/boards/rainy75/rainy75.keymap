@@ -149,7 +149,7 @@
 				&trans &trans &trans &trans &trans &trans &trans &trans &trans &trans &trans &trans &trans &rgb RGB_EFF
 				&trans &trans &trans &trans &trans &trans &trans &trans &trans &trans &trans &trans &rgb RGB_HUI        &trans &trans
 				&trans &trans &trans &trans &trans &trans &rgb RGB_BAT &trans &trans &trans &trans &trans        &trans &rgb RGB_BRI
-				&trans &trans &trans                                          &trans K_RMOD_FN        &rgb RGB_SPD &rgb RGB_BRD &rgb RGB_SPI
+				&trans &os_tog &trans                                         &trans K_RMOD_FN        &rgb RGB_SPD &rgb RGB_BRD &rgb RGB_SPI
 			>;
 		};
 

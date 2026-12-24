@@ -22,6 +22,7 @@ combos below.
 | **Fn + ↑ / ↓** | RGB: brightness up/down |
 | **Fn + ← / →** | RGB: speed down/up |
 | **Fn + B** | Battery gauge (~3 s bar on the number row) |
+| **Fn + Left Win** | Switch **Windows ↔ Mac** keys for the output in use now (stored per output; **W** or **M** blinks three times) |
 
 Full RGB details: [rainy-rgb.md](rainy-rgb.md). Every setting (lighting, indicators, Win or
 Mac): [config.md](config.md). For **`--rf24g` 2.4 GHz dongle** controls (`Fn+F4` dongle
@@ -47,7 +48,9 @@ The left **Win** and **Alt** keys follow two settings. Change them on the
 With `kb.os mac` the bottom row reads Ctrl, Option, Command, Space, as on a Mac keyboard.
 `kb.gui_lock on` silences the GUI key (Win, or Command on a Mac), for example while gaming.
 Right Alt stays AltGr. A change applies from the next keypress; a key held while it changes
-is released correctly. The settings are stored and survive a restart.
+is released correctly. The settings are stored and survive a restart. `kb.os` belongs to
+the output in use (USB, a Bluetooth profile or 2.4 GHz), see
+[below](#per-output-mac-on-one-host-windows-on-another).
 
 Both keys use the **OS Key** behavior (`&os_key`). ZMK Studio shows it with the choices
 "Win (Option on a Mac)" and "Alt (Command on a Mac)". A key you bind to something else in
@@ -56,6 +59,35 @@ shows how many keys use the OS Key behavior (2 with the default keymap; the conf
 the number and warns at 0). To get the behavior back on a key you rebound, choose "OS Key"
 for it again in Studio and save; "Restore Stock Settings" in Studio restores both keys too,
 but it also drops every other edit you saved in Studio.
+
+### Per output: Mac on one host, Windows on another
+
+Each output remembers its own choice, so the keys switch together with the host:
+USB, Bluetooth profiles 1 to 3 (Fn+F1..F3) and the 2.4 GHz dongle. `kb.os` is always the
+choice of the output in use now: `set kb.os mac` sets it for that output only. Press
+**Fn + Left Win** while typing to a host to flip that output between Windows and Mac keys;
+**W** (Windows) or **M** (Mac) blinks three times to show the result, also with the
+lighting off. The choice is stored and applies again whenever you switch back to that
+output; switching to another output blinks its **W** or **M** the same way (not in the
+first 5 s after power-on, while the keyboard finds its output).
+
+| Setting | Values | Meaning |
+|---|---|---|
+| `kb.os` | `win`, `mac` | The choice of the output in use now (USB until the keyboard knows the output, a moment after boot). Setting it is the same as Fn + Left Win. |
+| `kb.os_usb`, `kb.os_ble1`, `kb.os_ble2`, `kb.os_ble3`, `kb.os_24g` | `win`, `mac` | Each output's own choice, `win` until set. `kb.os_24g` only in `--rf24g` builds. |
+
+For example, a Mac on profile 1, a Windows laptop on profile 2, a second Mac on profile 3
+and Windows over USB:
+
+```
+python3 reverse/tools/rainy75_cfg.py set kb.os_ble1 mac
+python3 reverse/tools/rainy75_cfg.py set kb.os_ble3 mac
+python3 reverse/tools/rainy75_cfg.py get kb.os          # what the keys follow now
+```
+
+`kb.gui_lock` applies to every output. A key held while the output or the choice changes is
+released with what it sent. Firmware that had one `kb.os` for every output kept `kb.os mac`
+stored; the first boot of this firmware gives `mac` to every output.
 
 ## Bluetooth and USB
 

@@ -7,6 +7,9 @@
  */
 
 #include "zmk_24g.h"
+#ifdef CONFIG_RAINY75_OS_KEY
+#include "os_key/os_output.h"
+#endif
 #include "proto.h"
 #include "radio_b91.h"
 
@@ -565,6 +568,9 @@ int rf24g_set_enabled(bool enable)
 
 		persist_enabled_state(false);
 	}
+#if IS_ENABLED(CONFIG_RAINY75_OS_KEY)
+	os_output_refresh(); /* per-output OS: 2.4 GHz started or stopped */
+#endif
 #if IS_ENABLED(CONFIG_RAINY75_CONFIG)
 	cfg_note_change();
 #endif
